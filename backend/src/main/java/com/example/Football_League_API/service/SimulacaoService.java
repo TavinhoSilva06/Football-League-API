@@ -1,5 +1,6 @@
 package com.example.Football_League_API.service;
 
+import com.example.Football_League_API.dto.response.ResetCalendarioResponseDto;
 import com.example.Football_League_API.dto.response.SimulacaoRodadaResponseDto;
 import com.example.Football_League_API.entity.EstatisticaJogador;
 import com.example.Football_League_API.entity.EventoPartida;
@@ -10,16 +11,19 @@ import com.example.Football_League_API.entity.Temporada;
 import com.example.Football_League_API.entity.Time;
 import com.example.Football_League_API.enu.PosicaoJogador;
 import com.example.Football_League_API.enu.StatusPartida;
+import com.example.Football_League_API.enu.StatusTemporada;
 import com.example.Football_League_API.enu.TipoEvento;
 import com.example.Football_League_API.event.PrazoPalpiteDefinidoEvent;
 import com.example.Football_League_API.exception.EntityNotFoundException;
 import com.example.Football_League_API.repository.EstatisticaJogadorRepository;
 import com.example.Football_League_API.repository.EventoPartidaRepository;
 import com.example.Football_League_API.repository.JogadorRepository;
+import com.example.Football_League_API.repository.PalpiteRepository;
 import com.example.Football_League_API.repository.ParticipacaoRepository;
 import com.example.Football_League_API.repository.PartidaRepository;
 import com.example.Football_League_API.repository.TemporadaRepository;
 import com.example.Football_League_API.repository.TimeRepository;
+import com.example.Football_League_API.repository.UsuarioRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -67,6 +71,8 @@ public class SimulacaoService {
     private final PartidaRepository partidaRepository;
     private final EventoPartidaRepository eventoRepository;
     private final EstatisticaJogadorRepository estatisticaRepository;
+    private final PalpiteRepository palpiteRepository;
+    private final UsuarioRepository usuarioRepository;
     private final PalpiteService palpiteService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -92,20 +98,44 @@ public class SimulacaoService {
             throw new IllegalArgumentException("O calendário desta temporada já foi gerado");
         }
 
-        // Só entram times com jogadores; times sem elenco não têm quem sortear para gols e cartões
-        List<Time> times = timeRepository.findAll().stream()
-                .filter(time -> !jogadorRepository.findByTimeId(time.getId()).isEmpty())
-                .sorted(Comparator.comparing(Time::getNome))
-                .toList();
+        // As participações da temporada são a fonte da verdade dos times que disputam o
+        // calendário. Só na ausência delas (bootstrap) inscrevemos todos os times com jogadores,
+        // pois sem elenco não há como sortear gols e cartões.
+        List<Participacao> participacoes = participacaoRepository.findByTemporadaId(temporadaId);
+        List<Time> times;
 
-        if (times.size() < 2 || times.size() % 2 != 0) {
-            throw new IllegalArgumentException(
-                    "É preciso um número par de times com jogadores. Encontrados: " + times.size());
-        }
+        if (participacoes.isEmpty()) {
+            times = timeRepository.findAll().stream()
+                    .filter(time -> !jogadorRepository.findByTimeId(time.getId()).isEmpty())
+                    .sorted(Comparator.comparing(Time::getNome))
+                    .toList();
 
-        for (Time time : times) {
-            if (participacaoRepository.findByTemporadaIdAndTimeId(temporadaId, time.getId()).isEmpty()) {
+            if (times.size() < 2 || times.size() % 2 != 0) {
+                throw new IllegalArgumentException(
+                        "É preciso um número par de times com jogadores. Encontrados: " + times.size());
+            }
+
+            for (Time time : times) {
                 participacaoRepository.save(Participacao.builder().temporada(temporada).time(time).build());
+            }
+        } else {
+            times = participacoes.stream()
+                    .map(Participacao::getTime)
+                    .sorted(Comparator.comparing(Time::getNome))
+                    .toList();
+
+            List<String> semJogadores = times.stream()
+                    .filter(time -> jogadorRepository.findByTimeId(time.getId()).isEmpty())
+                    .map(Time::getNome)
+                    .toList();
+            if (!semJogadores.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Times da temporada sem jogadores: " + String.join(", ", semJogadores));
+            }
+
+            if (times.size() < 2 || times.size() % 2 != 0) {
+                throw new IllegalArgumentException(
+                        "É preciso um número par de times participantes. Encontrados: " + times.size());
             }
         }
 
@@ -119,13 +149,59 @@ public class SimulacaoService {
             partidas.add(criarPartida(temporada, confronto.rodada() + rodadasPorTurno, confronto.visitante(), confronto.mandante(), totalRodadas));
         }
 
-        LocalDateTime limite = LocalDateTime.now().plusMinutes(prazoMinutos);
-        partidas.stream()
-                .filter(partida -> partida.getRodada() == 1)
-                .forEach(partida -> partida.setDataLimitePalpite(limite));
         partidaRepository.saveAll(partidas);
+
+        // Define o prazo da rodada 1 só depois de persistir o calendário, para que a janela
+        // de palpites comece quando o calendário já está pronto (a inserção pode ser lenta).
+        LocalDateTime limite = LocalDateTime.now().plusMinutes(prazoMinutos);
+        List<Partida> abertura = partidas.stream()
+                .filter(partida -> partida.getRodada() == 1)
+                .toList();
+        abertura.forEach(partida -> partida.setDataLimitePalpite(limite));
+        partidaRepository.saveAll(abertura);
         eventPublisher.publishEvent(new PrazoPalpiteDefinidoEvent(temporadaId, 1, limite));
         return partidas.size();
+    }
+
+    /**
+     * Apaga as partidas e os dados dependentes apenas da temporada informada, zera a
+     * pontuação dos usuários e regenera o calendário (turno e returno) a partir da rodada 1.
+     */
+    @Transactional
+    public synchronized ResetCalendarioResponseDto resetarCalendario(Long temporadaId) {
+        Temporada temporada = buscarTemporada(temporadaId);
+
+        // Apaga na ordem das dependências: palpites e eventos apontam para partida
+        int palpites = palpiteRepository.deleteByTemporadaId(temporadaId);
+        int eventos = eventoRepository.deleteByTemporadaId(temporadaId);
+        int estatisticas = estatisticaRepository.deleteByTemporadaId(temporadaId);
+        int partidas = partidaRepository.deleteByTemporadaId(temporadaId);
+
+        int usuarios = usuarioRepository.resetarPontos();
+
+        temporada.setStatus(StatusTemporada.EM_ANDAMENTO);
+        temporadaRepository.save(temporada);
+
+        int criadas = gerarCalendario(temporadaId);
+
+        // A geração do calendário não define numRodadas; alinha sempre com o total gerado,
+        // corrigindo eventuais valores herdados de calendários anteriores.
+        int totalRodadas = partidaRepository.findByTemporadaId(temporadaId).stream()
+                .map(Partida::getRodada)
+                .max(Integer::compareTo)
+                .orElse(0);
+        temporada.setNumRodadas(totalRodadas);
+        temporadaRepository.save(temporada);
+
+        return ResetCalendarioResponseDto.builder()
+                .temporadaId(temporadaId)
+                .palpitesRemovidos(palpites)
+                .eventosRemovidos(eventos)
+                .estatisticasRemovidas(estatisticas)
+                .partidasRemovidas(partidas)
+                .usuariosZerados(usuarios)
+                .partidasCriadas(criadas)
+                .build();
     }
 
     /**
