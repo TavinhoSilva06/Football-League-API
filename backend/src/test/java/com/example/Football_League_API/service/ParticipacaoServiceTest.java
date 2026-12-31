@@ -26,6 +26,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,146 +45,164 @@ class ParticipacaoServiceTest {
     private ParticipacaoMapper mapper;
 
     @InjectMocks
-    private ParticipacaoService service;
+    private ParticipacaoService participacaoService;
+
+    private static final Long TEMPORADA_ID = 1L;
+    private static final Long TIME_ID = 5L;
+    private static final Long PARTICIPACAO_ID = 9L;
 
     // ---------- findByTemporadaId ----------
 
     @Test
     void findByTemporadaId_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.empty());
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findByTemporadaId(1L))
+        assertThatThrownBy(() -> participacaoService.findByTemporadaId(TEMPORADA_ID))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Temporada não encontrada com id: 1");
-        verify(repository, never()).findByTemporadaId(any());
+                .hasMessageContaining("Temporada não encontrada com id: " + TEMPORADA_ID);
+
+        verifyNoInteractions(repository);
     }
 
     @Test
     void findByTemporadaId_quandoHaParticipacoes_retornaDtosMapeados() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        Participacao p1 = Participacao.builder().id(10L).temporada(temporada).time(Time.builder().id(2L).nome("Time A").build()).build();
-        Participacao p2 = Participacao.builder().id(11L).temporada(temporada).time(Time.builder().id(3L).nome("Time B").build()).build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(repository.findByTemporadaId(1L)).thenReturn(List.of(p1, p2));
-        when(mapper.toResponseDto(p1)).thenReturn(ParticipacaoResponseDto.builder().id(10L).timeId(2L).build());
-        when(mapper.toResponseDto(p2)).thenReturn(ParticipacaoResponseDto.builder().id(11L).timeId(3L).build());
+        Participacao primeira = participacao(1L, time(5L, "Flamengo"));
+        Participacao segunda = participacao(2L, time(6L, "Vasco"));
+        ParticipacaoResponseDto dtoPrimeira = ParticipacaoResponseDto.builder().id(1L).build();
+        ParticipacaoResponseDto dtoSegunda = ParticipacaoResponseDto.builder().id(2L).build();
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada()));
+        when(repository.findByTemporadaId(TEMPORADA_ID)).thenReturn(List.of(primeira, segunda));
+        when(mapper.toResponseDto(primeira)).thenReturn(dtoPrimeira);
+        when(mapper.toResponseDto(segunda)).thenReturn(dtoSegunda);
 
-        List<ParticipacaoResponseDto> result = service.findByTemporadaId(1L);
+        List<ParticipacaoResponseDto> resultado = participacaoService.findByTemporadaId(TEMPORADA_ID);
 
-        assertThat(result).extracting(ParticipacaoResponseDto::getId).containsExactly(10L, 11L);
+        assertThat(resultado).containsExactly(dtoPrimeira, dtoSegunda);
     }
 
     @Test
     void findByTemporadaId_quandoSemParticipacoes_retornaListaVazia() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(repository.findByTemporadaId(1L)).thenReturn(List.of());
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada()));
+        when(repository.findByTemporadaId(TEMPORADA_ID)).thenReturn(List.of());
 
-        List<ParticipacaoResponseDto> result = service.findByTemporadaId(1L);
+        List<ParticipacaoResponseDto> resultado = participacaoService.findByTemporadaId(TEMPORADA_ID);
 
-        assertThat(result).isEmpty();
-        verify(mapper, never()).toResponseDto(any(Participacao.class));
+        assertThat(resultado).isEmpty();
+        verifyNoInteractions(mapper);
     }
 
     // ---------- create ----------
 
     @Test
-    void create_quandoValido_salvaParticipacaoComTemporadaETime() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        Time time = Time.builder().id(2L).nome("Time A").build();
-        ParticipacaoRequestDto dto = ParticipacaoRequestDto.builder().timeId(2L).build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(timeRepository.findById(2L)).thenReturn(Optional.of(time));
-        when(repository.findByTemporadaIdAndTimeId(1L, 2L)).thenReturn(Optional.empty());
-        when(repository.save(any(Participacao.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(any(Participacao.class))).thenReturn(ParticipacaoResponseDto.builder().build());
-
-        service.create(1L, dto);
-
-        ArgumentCaptor<Participacao> salva = ArgumentCaptor.forClass(Participacao.class);
-        verify(repository).save(salva.capture());
-        assertThat(salva.getValue().getTemporada()).isEqualTo(temporada);
-        assertThat(salva.getValue().getTime()).isEqualTo(time);
-    }
-
-    @Test
-    void create_quandoValido_retornaDtoDaParticipacaoSalva() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        Time time = Time.builder().id(2L).nome("Time A").build();
-        ParticipacaoRequestDto dto = ParticipacaoRequestDto.builder().timeId(2L).build();
-        ParticipacaoResponseDto responseDto = ParticipacaoResponseDto.builder().id(10L).build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(timeRepository.findById(2L)).thenReturn(Optional.of(time));
-        when(repository.findByTemporadaIdAndTimeId(1L, 2L)).thenReturn(Optional.empty());
-        when(repository.save(any(Participacao.class))).thenAnswer(inv -> {
-            Participacao p = inv.getArgument(0);
-            p.setId(10L);
-            return p;
-        });
-        when(mapper.toResponseDto(any(Participacao.class))).thenReturn(responseDto);
-
-        ParticipacaoResponseDto result = service.create(1L, dto);
-
-        assertThat(result).isSameAs(responseDto);
-    }
-
-    @Test
     void create_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.empty());
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(1L, ParticipacaoRequestDto.builder().timeId(2L).build()))
+        assertThatThrownBy(() -> participacaoService.create(TEMPORADA_ID, requestDto(TIME_ID)))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Temporada não encontrada com id: 1");
-        verify(timeRepository, never()).findById(any());
-        verify(repository, never()).save(any());
+                .hasMessageContaining("Temporada não encontrada com id: " + TEMPORADA_ID);
+
+        verifyNoInteractions(timeRepository, repository);
     }
 
     @Test
     void create_quandoTimeNaoExiste_lancaEntityNotFoundException() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(timeRepository.findById(2L)).thenReturn(Optional.empty());
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada()));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(1L, ParticipacaoRequestDto.builder().timeId(2L).build()))
+        assertThatThrownBy(() -> participacaoService.create(TEMPORADA_ID, requestDto(TIME_ID)))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Time não encontrado com id: 2");
+                .hasMessageContaining("Time não encontrado com id: " + TIME_ID);
+
         verify(repository, never()).save(any());
     }
 
     @Test
     void create_quandoTimeJaParticipa_lancaDataIntegrityViolationException() {
-        Temporada temporada = Temporada.builder().id(1L).nome("2024").build();
-        Time time = Time.builder().id(2L).nome("Time A").build();
-        when(temporadaRepository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(timeRepository.findById(2L)).thenReturn(Optional.of(time));
-        when(repository.findByTemporadaIdAndTimeId(1L, 2L))
-                .thenReturn(Optional.of(Participacao.builder().id(10L).temporada(temporada).time(time).build()));
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada()));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time(TIME_ID, "Flamengo")));
+        when(repository.findByTemporadaIdAndTimeId(TEMPORADA_ID, TIME_ID))
+                .thenReturn(Optional.of(participacao(1L, time(TIME_ID, "Flamengo"))));
 
-        assertThatThrownBy(() -> service.create(1L, ParticipacaoRequestDto.builder().timeId(2L).build()))
+        assertThatThrownBy(() -> participacaoService.create(TEMPORADA_ID, requestDto(TIME_ID)))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessage("Este time já está participando desta temporada");
+
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void create_quandoValido_salvaParticipacaoComTemporadaETime() {
+        Temporada temporada = temporada();
+        Time time = time(TIME_ID, "Flamengo");
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time));
+        when(repository.findByTemporadaIdAndTimeId(TEMPORADA_ID, TIME_ID)).thenReturn(Optional.empty());
+
+        participacaoService.create(TEMPORADA_ID, requestDto(TIME_ID));
+
+        ArgumentCaptor<Participacao> salva = ArgumentCaptor.forClass(Participacao.class);
+        verify(repository).save(salva.capture());
+        assertThat(salva.getValue().getTemporada()).isSameAs(temporada);
+        assertThat(salva.getValue().getTime()).isSameAs(time);
+    }
+
+    @Test
+    void create_quandoValido_retornaDtoDaParticipacaoSalva() {
+        Participacao salva = participacao(1L, time(TIME_ID, "Flamengo"));
+        ParticipacaoResponseDto esperado = ParticipacaoResponseDto.builder().id(1L).build();
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.of(temporada()));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time(TIME_ID, "Flamengo")));
+        when(repository.findByTemporadaIdAndTimeId(TEMPORADA_ID, TIME_ID)).thenReturn(Optional.empty());
+        when(repository.save(any(Participacao.class))).thenReturn(salva);
+        when(mapper.toResponseDto(salva)).thenReturn(esperado);
+
+        ParticipacaoResponseDto resultado = participacaoService.create(TEMPORADA_ID, requestDto(TIME_ID));
+
+        assertThat(resultado).isSameAs(esperado);
     }
 
     // ---------- delete ----------
 
     @Test
-    void delete_quandoParticipacaoExiste_removeEntidadeDoRepositorio() {
-        Participacao entity = Participacao.builder().id(10L).build();
-        when(repository.findById(10L)).thenReturn(Optional.of(entity));
+    void delete_quandoParticipacaoNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(PARTICIPACAO_ID)).thenReturn(Optional.empty());
 
-        service.delete(10L);
+        assertThatThrownBy(() -> participacaoService.delete(PARTICIPACAO_ID))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessageContaining("Participação não encontrada com id: " + PARTICIPACAO_ID);
 
-        verify(repository).delete(entity);
+        verify(repository, never()).delete(any());
     }
 
     @Test
-    void delete_quandoParticipacaoNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(10L)).thenReturn(Optional.empty());
+    void delete_quandoParticipacaoExiste_removeEntidadeDoRepositorio() {
+        Participacao participacao = participacao(PARTICIPACAO_ID, time(TIME_ID, "Flamengo"));
+        when(repository.findById(PARTICIPACAO_ID)).thenReturn(Optional.of(participacao));
 
-        assertThatThrownBy(() -> service.delete(10L))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Participação não encontrada com id: 10");
-        verify(repository, never()).delete(any());
+        participacaoService.delete(PARTICIPACAO_ID);
+
+        verify(repository).delete(participacao);
+    }
+
+    // ---------- auxiliares ----------
+
+    private ParticipacaoRequestDto requestDto(Long timeId) {
+        return ParticipacaoRequestDto.builder().timeId(timeId).build();
+    }
+
+    private Temporada temporada() {
+        return Temporada.builder().id(TEMPORADA_ID).nome("2026").build();
+    }
+
+    private Time time(Long id, String nome) {
+        return Time.builder().id(id).nome(nome).escudoUrl("https://escudo/" + nome).build();
+    }
+
+    private Participacao participacao(Long id, Time time) {
+        return Participacao.builder()
+                .id(id)
+                .temporada(temporada())
+                .time(time)
+                .build();
     }
 }

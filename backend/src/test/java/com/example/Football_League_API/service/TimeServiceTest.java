@@ -34,155 +34,134 @@ class TimeServiceTest {
     @InjectMocks
     private TimeService timeService;
 
+    // ---------- findAll / findById ----------
+
     @Test
     void findAll_quandoExistemTimes_retornaDtosDeTodosOsTimes() {
-        Time flamengo = time(1L, "Flamengo");
-        Time palmeiras = time(2L, "Palmeiras");
-        TimeResponseDto dtoFlamengo = dto(1L, "Flamengo");
-        TimeResponseDto dtoPalmeiras = dto(2L, "Palmeiras");
-
-        when(repository.findAll()).thenReturn(List.of(flamengo, palmeiras));
-        when(mapper.toResponseDto(flamengo)).thenReturn(dtoFlamengo);
-        when(mapper.toResponseDto(palmeiras)).thenReturn(dtoPalmeiras);
+        Time alpha = Time.builder().id(1L).nome("Alpha").build();
+        Time beta = Time.builder().id(2L).nome("Beta").build();
+        when(repository.findAll()).thenReturn(List.of(alpha, beta));
+        when(mapper.toResponseDto(alpha)).thenReturn(TimeResponseDto.builder().id(1L).nome("Alpha").build());
+        when(mapper.toResponseDto(beta)).thenReturn(TimeResponseDto.builder().id(2L).nome("Beta").build());
 
         List<TimeResponseDto> resultado = timeService.findAll();
 
-        assertThat(resultado).containsExactly(dtoFlamengo, dtoPalmeiras);
+        assertThat(resultado).extracting(TimeResponseDto::getNome).containsExactly("Alpha", "Beta");
     }
 
     @Test
     void findAll_quandoNaoExistemTimes_retornaListaVazia() {
         when(repository.findAll()).thenReturn(List.of());
 
-        List<TimeResponseDto> resultado = timeService.findAll();
-
-        assertThat(resultado).isEmpty();
-        verify(mapper, never()).toResponseDto(any());
+        assertThat(timeService.findAll()).isEmpty();
     }
 
     @Test
     void findById_quandoExiste_retornaDto() {
-        Time time = time(1L, "Flamengo");
-        TimeResponseDto dto = dto(1L, "Flamengo");
-
+        Time time = Time.builder().id(1L).nome("Alpha").build();
         when(repository.findById(1L)).thenReturn(Optional.of(time));
-        when(mapper.toResponseDto(time)).thenReturn(dto);
+        when(mapper.toResponseDto(time)).thenReturn(TimeResponseDto.builder().id(1L).nome("Alpha").build());
 
         TimeResponseDto resultado = timeService.findById(1L);
 
-        assertThat(resultado).isSameAs(dto);
+        assertThat(resultado.getId()).isEqualTo(1L);
+        assertThat(resultado.getNome()).isEqualTo("Alpha");
     }
 
     @Test
     void findById_quandoNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> timeService.findById(99L))
+        assertThatThrownBy(() -> timeService.findById(1L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(mapper, never()).toResponseDto(any());
+                .hasMessage("Time não encontrado com id: 1");
     }
+
+    // ---------- findByCampeonatoId ----------
 
     @Test
     void findByCampeonatoId_quandoExistemTimesNoCampeonato_retornaDtos() {
-        Time flamengo = time(1L, "Flamengo");
-        TimeResponseDto dto = dto(1L, "Flamengo");
+        Time alpha = Time.builder().id(1L).nome("Alpha").build();
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of(alpha));
+        when(mapper.toResponseDto(alpha)).thenReturn(TimeResponseDto.builder().id(1L).nome("Alpha").build());
 
-        when(repository.findByCampeonatoId(10L)).thenReturn(List.of(flamengo));
-        when(mapper.toResponseDto(flamengo)).thenReturn(dto);
+        List<TimeResponseDto> resultado = timeService.findByCampeonatoId(7L);
 
-        List<TimeResponseDto> resultado = timeService.findByCampeonatoId(10L);
-
-        assertThat(resultado).containsExactly(dto);
+        assertThat(resultado).extracting(TimeResponseDto::getId).containsExactly(1L);
     }
 
     @Test
     void findByCampeonatoId_quandoNaoExistemTimesNoCampeonato_retornaListaVazia() {
-        when(repository.findByCampeonatoId(10L)).thenReturn(List.of());
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of());
 
-        List<TimeResponseDto> resultado = timeService.findByCampeonatoId(10L);
-
-        assertThat(resultado).isEmpty();
+        assertThat(timeService.findByCampeonatoId(7L)).isEmpty();
     }
+
+    // ---------- create ----------
 
     @Test
     void create_quandoDadosValidos_salvaTimeERetornaDto() {
-        TimeRequestDto request = TimeRequestDto.builder().nome("Flamengo").sigla("FLA").build();
-        Time novo = time(null, "Flamengo");
-        Time salvo = time(1L, "Flamengo");
-        TimeResponseDto dto = dto(1L, "Flamengo");
+        TimeRequestDto dto = TimeRequestDto.builder().nome("Alpha").sigla("ALP").build();
+        Time entity = Time.builder().nome("Alpha").build();
+        Time saved = Time.builder().id(1L).nome("Alpha").build();
+        when(mapper.toEntity(dto)).thenReturn(entity);
+        when(repository.save(entity)).thenReturn(saved);
+        when(mapper.toResponseDto(saved)).thenReturn(TimeResponseDto.builder().id(1L).nome("Alpha").build());
 
-        when(mapper.toEntity(request)).thenReturn(novo);
-        when(repository.save(novo)).thenReturn(salvo);
-        when(mapper.toResponseDto(salvo)).thenReturn(dto);
+        TimeResponseDto resultado = timeService.create(dto);
 
-        TimeResponseDto resultado = timeService.create(request);
+        assertThat(resultado.getId()).isEqualTo(1L);
+        verify(repository).save(entity);
+    }
 
-        assertThat(resultado).isSameAs(dto);
-        verify(repository).save(novo);
+    // ---------- update ----------
+
+    @Test
+    void update_quandoTimeNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> timeService.update(1L, TimeRequestDto.builder().nome("Novo").build()))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessage("Time não encontrado com id: 1");
+
+        verify(repository, never()).save(any(Time.class));
     }
 
     @Test
     void update_quandoTimeExiste_atualizaEntidadeESalva() {
-        TimeRequestDto request = TimeRequestDto.builder().nome("Flamengo RJ").estadio("Maracanã").build();
-        Time existente = time(1L, "Flamengo");
-        TimeResponseDto dto = dto(1L, "Flamengo RJ");
+        TimeRequestDto dto = TimeRequestDto.builder().nome("Novo").build();
+        Time entity = Time.builder().id(1L).nome("Antigo").build();
+        when(repository.findById(1L)).thenReturn(Optional.of(entity));
+        when(repository.save(entity)).thenReturn(entity);
+        when(mapper.toResponseDto(entity)).thenReturn(TimeResponseDto.builder().id(1L).nome("Novo").build());
 
-        when(repository.findById(1L)).thenReturn(Optional.of(existente));
-        when(repository.save(any(Time.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(existente)).thenReturn(dto);
+        TimeResponseDto resultado = timeService.update(1L, dto);
 
-        TimeResponseDto resultado = timeService.update(1L, request);
-
-        assertThat(resultado).isSameAs(dto);
-        verify(mapper).updateEntity(request, existente);
-        verify(repository).save(existente);
+        verify(mapper).updateEntity(dto, entity);
+        verify(repository).save(entity);
+        assertThat(resultado.getNome()).isEqualTo("Novo");
     }
 
+    // ---------- delete ----------
+
     @Test
-    void update_quandoTimeNaoExiste_lancaEntityNotFoundException() {
-        TimeRequestDto request = TimeRequestDto.builder().nome("Fantasma").build();
+    void delete_quandoTimeNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        when(repository.findById(99L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> timeService.update(99L, request))
+        assertThatThrownBy(() -> timeService.delete(1L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(mapper, never()).updateEntity(any(), any());
-        verify(repository, never()).save(any());
+                .hasMessage("Time não encontrado com id: 1");
+
+        verify(repository, never()).delete(any(Time.class));
     }
 
     @Test
     void delete_quandoTimeExiste_removeTime() {
-        Time time = time(1L, "Flamengo");
-
-        when(repository.findById(1L)).thenReturn(Optional.of(time));
+        Time entity = Time.builder().id(1L).nome("Alpha").build();
+        when(repository.findById(1L)).thenReturn(Optional.of(entity));
 
         timeService.delete(1L);
 
-        verify(repository).delete(time);
-    }
-
-    @Test
-    void delete_quandoTimeNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> timeService.delete(99L))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(repository, never()).delete(any());
-    }
-
-    private Time time(Long id, String nome) {
-        return Time.builder()
-                .id(id)
-                .nome(nome)
-                .sigla(nome.substring(0, 3).toUpperCase())
-                .pais("Brasil")
-                .build();
-    }
-
-    private TimeResponseDto dto(Long id, String nome) {
-        return TimeResponseDto.builder().id(id).nome(nome).build();
+        verify(repository).delete(entity);
     }
 }

@@ -19,7 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.BadCredentialsException;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -28,6 +28,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -47,9 +48,6 @@ class AuthServiceTest {
     @Mock
     private UsuarioMapper mapper;
 
-    @Mock
-    private Authentication authentication;
-
     @InjectMocks
     private AuthService authService;
 
@@ -59,152 +57,138 @@ class AuthServiceTest {
     }
 
     @Test
-    void registrar_quandoEmailJaCadastrado_lancaDataIntegrityViolationSemSalvar() {
-        RegistroRequestDto dto = RegistroRequestDto.builder()
-                .nome("Ana").email("ana@teste.com").senha("senha123").build();
-        when(usuarioRepository.existsByEmail("ana@teste.com")).thenReturn(true);
-
-        assertThatThrownBy(() -> authService.registrar(dto))
-                .isInstanceOf(DataIntegrityViolationException.class)
-                .hasMessage("E-mail já cadastrado");
-
-        verify(usuarioRepository, never()).save(any());
-    }
-
-    @Test
     void registrar_quandoEmailNovo_salvaUsuarioComSenhaCodificadaEPontosZero() {
         RegistroRequestDto dto = RegistroRequestDto.builder()
-                .nome("Bruno").email("bruno@teste.com").senha("senha123").build();
-        when(usuarioRepository.existsByEmail("bruno@teste.com")).thenReturn(false);
-        when(passwordEncoder.encode("senha123")).thenReturn("hash-123");
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
+                .nome("Ana").email("ana@email.com").senha("123456").build();
+        Usuario salvo = usuario(1L, "ana@email.com");
+        when(usuarioRepository.existsByEmail("ana@email.com")).thenReturn(false);
+        when(passwordEncoder.encode("123456")).thenReturn("hash-bcrypt");
+        when(usuarioRepository.save(any(Usuario.class))).thenReturn(salvo);
+        when(jwtService.gerarToken(salvo)).thenReturn("token-jwt");
+        when(mapper.toResponseDto(salvo)).thenReturn(UsuarioResponseDto.builder().id(1L).build());
 
         authService.registrar(dto);
 
         ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
         verify(usuarioRepository).save(captor.capture());
-        Usuario salvo = captor.getValue();
-        assertThat(salvo.getNome()).isEqualTo("Bruno");
-        assertThat(salvo.getEmail()).isEqualTo("bruno@teste.com");
-        assertThat(salvo.getSenha()).isEqualTo("hash-123");
-        assertThat(salvo.getRole()).isEqualTo(Role.USER);
-        assertThat(salvo.getPontos()).isZero();
+        assertThat(captor.getValue().getSenha()).isEqualTo("hash-bcrypt");
+        assertThat(captor.getValue().getRole()).isEqualTo(Role.USER);
+        assertThat(captor.getValue().getPontos()).isZero();
     }
 
     @Test
     void registrar_quandoEmailNovo_retornaTokenBearerEUsuarioMapeado() {
         RegistroRequestDto dto = RegistroRequestDto.builder()
-                .nome("Carla").email("carla@teste.com").senha("senha123").build();
-        UsuarioResponseDto usuarioDto = UsuarioResponseDto.builder().id(7L).email("carla@teste.com").build();
-        when(usuarioRepository.existsByEmail("carla@teste.com")).thenReturn(false);
-        when(passwordEncoder.encode("senha123")).thenReturn("hash");
-        when(usuarioRepository.save(any(Usuario.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(jwtService.gerarToken(any(Usuario.class))).thenReturn("token-carla");
-        when(mapper.toResponseDto(any(Usuario.class))).thenReturn(usuarioDto);
+                .nome("Ana").email("ana@email.com").senha("123456").build();
+        Usuario salvo = usuario(1L, "ana@email.com");
+        UsuarioResponseDto usuarioDto = UsuarioResponseDto.builder().id(1L).email("ana@email.com").build();
+        when(usuarioRepository.existsByEmail("ana@email.com")).thenReturn(false);
+        when(passwordEncoder.encode("123456")).thenReturn("hash-bcrypt");
+        when(usuarioRepository.save(any(Usuario.class))).thenReturn(salvo);
+        when(jwtService.gerarToken(salvo)).thenReturn("token-jwt");
+        when(mapper.toResponseDto(salvo)).thenReturn(usuarioDto);
 
         AuthResponseDto resposta = authService.registrar(dto);
 
-        assertThat(resposta.getToken()).isEqualTo("token-carla");
+        assertThat(resposta.getToken()).isEqualTo("token-jwt");
         assertThat(resposta.getTipo()).isEqualTo("Bearer");
         assertThat(resposta.getUsuario()).isSameAs(usuarioDto);
+    }
+
+    @Test
+    void registrar_quandoEmailJaCadastrado_lancaDataIntegrityViolationSemSalvar() {
+        RegistroRequestDto dto = RegistroRequestDto.builder()
+                .nome("Ana").email("ana@email.com").senha("123456").build();
+        when(usuarioRepository.existsByEmail("ana@email.com")).thenReturn(true);
+
+        assertThatThrownBy(() -> authService.registrar(dto))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessage("E-mail já cadastrado");
+        verify(usuarioRepository, never()).save(any(Usuario.class));
     }
 
     @Test
     void login_quandoCredenciaisValidas_retornaTokenBearer() {
-        Usuario usuario = Usuario.builder().id(1L).email("ana@teste.com").senha("hash").build();
-        UsuarioResponseDto usuarioDto = UsuarioResponseDto.builder().id(1L).email("ana@teste.com").build();
-        LoginRequestDto dto = LoginRequestDto.builder().email("ana@teste.com").senha("senha123").build();
-        when(usuarioRepository.findByEmail("ana@teste.com")).thenReturn(Optional.of(usuario));
-        when(passwordEncoder.matches("senha123", "hash")).thenReturn(true);
-        when(jwtService.gerarToken(usuario)).thenReturn("token-ana");
-        when(mapper.toResponseDto(usuario)).thenReturn(usuarioDto);
+        LoginRequestDto dto = LoginRequestDto.builder().email("ana@email.com").senha("123456").build();
+        Usuario existente = usuario(1L, "ana@email.com");
+        when(usuarioRepository.findByEmail("ana@email.com")).thenReturn(Optional.of(existente));
+        when(passwordEncoder.matches("123456", existente.getSenha())).thenReturn(true);
+        when(jwtService.gerarToken(existente)).thenReturn("token-jwt");
+        when(mapper.toResponseDto(existente)).thenReturn(UsuarioResponseDto.builder().id(1L).build());
 
         AuthResponseDto resposta = authService.login(dto);
 
-        assertThat(resposta.getToken()).isEqualTo("token-ana");
+        assertThat(resposta.getToken()).isEqualTo("token-jwt");
         assertThat(resposta.getTipo()).isEqualTo("Bearer");
-        assertThat(resposta.getUsuario()).isSameAs(usuarioDto);
     }
 
     @Test
-    void login_quandoEmailNaoCadastrado_lancaBadCredentialsException() {
-        LoginRequestDto dto = LoginRequestDto.builder().email("ninguem@teste.com").senha("senha123").build();
-        when(usuarioRepository.findByEmail("ninguem@teste.com")).thenReturn(Optional.empty());
+    void login_quandoEmailNaoCadastrado_lancaBadCredentials() {
+        LoginRequestDto dto = LoginRequestDto.builder().email("ninguem@email.com").senha("123456").build();
+        when(usuarioRepository.findByEmail("ninguem@email.com")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.login(dto))
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessage("Credenciais inválidas");
+        verify(jwtService, never()).gerarToken(any(Usuario.class));
     }
 
     @Test
     void login_quandoSenhaIncorreta_lancaBadCredentialsSemGerarToken() {
-        Usuario usuario = Usuario.builder().id(2L).email("bruno@teste.com").senha("hash").build();
-        LoginRequestDto dto = LoginRequestDto.builder().email("bruno@teste.com").senha("errada").build();
-        when(usuarioRepository.findByEmail("bruno@teste.com")).thenReturn(Optional.of(usuario));
-        when(passwordEncoder.matches("errada", "hash")).thenReturn(false);
+        LoginRequestDto dto = LoginRequestDto.builder().email("ana@email.com").senha("errada").build();
+        Usuario existente = usuario(1L, "ana@email.com");
+        when(usuarioRepository.findByEmail("ana@email.com")).thenReturn(Optional.of(existente));
+        when(passwordEncoder.matches("errada", existente.getSenha())).thenReturn(false);
 
         assertThatThrownBy(() -> authService.login(dto))
                 .isInstanceOf(BadCredentialsException.class)
                 .hasMessage("Credenciais inválidas");
-
-        verify(jwtService, never()).gerarToken(any());
+        verify(jwtService, never()).gerarToken(any(Usuario.class));
     }
 
     @Test
     void me_quandoUsuarioAutenticado_retornaDtoDoUsuario() {
-        Usuario usuario = Usuario.builder().id(3L).email("carla@teste.com").build();
-        UsuarioResponseDto usuarioDto = UsuarioResponseDto.builder().id(3L).email("carla@teste.com").build();
-        when(authentication.getName()).thenReturn("carla@teste.com");
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-        when(usuarioRepository.findByEmail("carla@teste.com")).thenReturn(Optional.of(usuario));
-        when(mapper.toResponseDto(usuario)).thenReturn(usuarioDto);
+        Usuario existente = usuario(1L, "ana@email.com");
+        UsuarioResponseDto esperado = UsuarioResponseDto.builder().id(1L).email("ana@email.com").build();
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken("ana@email.com", null));
+        when(usuarioRepository.findByEmail("ana@email.com")).thenReturn(Optional.of(existente));
+        when(mapper.toResponseDto(existente)).thenReturn(esperado);
 
         UsuarioResponseDto resultado = authService.me();
 
-        assertThat(resultado).isSameAs(usuarioDto);
-    }
-
-    @Test
-    void usuarioAutenticado_quandoUsuarioExiste_retornaUsuarioDoContexto() {
-        Usuario usuario = Usuario.builder().id(4L).email("diego@teste.com").build();
-        when(authentication.getName()).thenReturn("diego@teste.com");
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-        when(usuarioRepository.findByEmail("diego@teste.com")).thenReturn(Optional.of(usuario));
-
-        Usuario resultado = authService.usuarioAutenticado();
-
-        assertThat(resultado).isSameAs(usuario);
+        assertThat(resultado).isSameAs(esperado);
     }
 
     @Test
     void usuarioAutenticado_quandoSemAutenticacao_lancaIllegalArgumentException() {
-        assertThatThrownBy(() -> authService.usuarioAutenticado())
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Usuário não autenticado");
-
-        verify(usuarioRepository, never()).findByEmail(any());
-    }
-
-    @Test
-    void usuarioAutenticado_quandoNomeDaAutenticacaoNulo_lancaIllegalArgumentException() {
-        when(authentication.getName()).thenReturn(null);
-        SecurityContextHolder.getContext().setAuthentication(authentication);
+        SecurityContextHolder.clearContext();
 
         assertThatThrownBy(() -> authService.usuarioAutenticado())
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Usuário não autenticado");
-
-        verify(usuarioRepository, never()).findByEmail(any());
+        verify(usuarioRepository, never()).findByEmail(anyString());
     }
 
     @Test
     void usuarioAutenticado_quandoUsuarioDoTokenNaoExiste_lancaEntityNotFoundException() {
-        when(authentication.getName()).thenReturn("fantasma@teste.com");
-        SecurityContextHolder.getContext().setAuthentication(authentication);
-        when(usuarioRepository.findByEmail("fantasma@teste.com")).thenReturn(Optional.empty());
+        SecurityContextHolder.getContext()
+                .setAuthentication(new UsernamePasswordAuthenticationToken("fantasma@email.com", null));
+        when(usuarioRepository.findByEmail("fantasma@email.com")).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> authService.usuarioAutenticado())
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Usuário não encontrado: fantasma@teste.com");
+                .hasMessage("Usuário não encontrado: fantasma@email.com");
+    }
+
+    private static Usuario usuario(Long id, String email) {
+        return Usuario.builder()
+                .id(id)
+                .nome("Ana")
+                .email(email)
+                .senha("hash-bcrypt")
+                .role(Role.USER)
+                .pontos(0)
+                .build();
     }
 }

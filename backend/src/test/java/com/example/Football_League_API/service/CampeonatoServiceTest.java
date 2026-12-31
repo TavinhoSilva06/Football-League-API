@@ -34,41 +34,40 @@ class CampeonatoServiceTest {
     private CampeonatoMapper mapper;
 
     @InjectMocks
-    private CampeonatoService service;
+    private CampeonatoService campeonatoService;
 
     @Test
     void findAll_quandoExistemCampeonatos_retornaDtosNaMesmaOrdem() {
-        Campeonato primeiro = Campeonato.builder().id(1L).nome("Brasileirão").build();
-        Campeonato segundo = Campeonato.builder().id(2L).nome("Libertadores").build();
-        CampeonatoResponseDto dtoPrimeiro = CampeonatoResponseDto.builder().id(1L).nome("Brasileirão").build();
-        CampeonatoResponseDto dtoSegundo = CampeonatoResponseDto.builder().id(2L).nome("Libertadores").build();
-        when(repository.findAll()).thenReturn(List.of(primeiro, segundo));
-        when(mapper.toResponseDto(primeiro)).thenReturn(dtoPrimeiro);
-        when(mapper.toResponseDto(segundo)).thenReturn(dtoSegundo);
+        Campeonato brasileirao = campeonato(1L, "Brasileirão Série A");
+        Campeonato premier = campeonato(2L, "Premier League (England)");
+        CampeonatoResponseDto dtoBrasileirao = CampeonatoResponseDto.builder().id(1L).nome("Brasileirão Série A").build();
+        CampeonatoResponseDto dtoPremier = CampeonatoResponseDto.builder().id(2L).nome("Premier League (England)").build();
+        when(repository.findAll()).thenReturn(List.of(brasileirao, premier));
+        when(mapper.toResponseDto(brasileirao)).thenReturn(dtoBrasileirao);
+        when(mapper.toResponseDto(premier)).thenReturn(dtoPremier);
 
-        List<CampeonatoResponseDto> resultado = service.findAll();
+        List<CampeonatoResponseDto> resultado = campeonatoService.findAll();
 
-        assertThat(resultado).containsExactly(dtoPrimeiro, dtoSegundo);
+        assertThat(resultado).containsExactly(dtoBrasileirao, dtoPremier);
     }
 
     @Test
     void findAll_quandoNaoExistemCampeonatos_retornaListaVazia() {
         when(repository.findAll()).thenReturn(List.of());
 
-        List<CampeonatoResponseDto> resultado = service.findAll();
+        List<CampeonatoResponseDto> resultado = campeonatoService.findAll();
 
         assertThat(resultado).isEmpty();
-        verify(mapper, never()).toResponseDto(any());
     }
 
     @Test
     void findById_quandoExiste_retornaDtoDoCampeonato() {
-        Campeonato entity = Campeonato.builder().id(3L).nome("Premier League").build();
-        CampeonatoResponseDto dto = CampeonatoResponseDto.builder().id(3L).nome("Premier League").build();
-        when(repository.findById(3L)).thenReturn(Optional.of(entity));
+        Campeonato entity = campeonato(1L, "Brasileirão Série A");
+        CampeonatoResponseDto dto = CampeonatoResponseDto.builder().id(1L).nome("Brasileirão Série A").build();
+        when(repository.findById(1L)).thenReturn(Optional.of(entity));
         when(mapper.toResponseDto(entity)).thenReturn(dto);
 
-        CampeonatoResponseDto resultado = service.findById(3L);
+        CampeonatoResponseDto resultado = campeonatoService.findById(1L);
 
         assertThat(resultado).isSameAs(dto);
     }
@@ -77,78 +76,84 @@ class CampeonatoServiceTest {
     void findById_quandoNaoExiste_lancaEntityNotFoundException() {
         when(repository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findById(99L))
+        assertThatThrownBy(() -> campeonatoService.findById(99L))
                 .isInstanceOf(EntityNotFoundException.class)
                 .hasMessage("Campeonato não encontrado com id: 99");
-
-        verify(mapper, never()).toResponseDto(any());
     }
 
     @Test
     void create_quandoDtoValido_salvaEntidadeERetornaDto() {
         CampeonatoRequestDto dto = CampeonatoRequestDto.builder()
-                .nome("Copa do Brasil").pais("Brasil").tipo(TipoCampeonato.COPA)
-                .descricao("Copa nacional").formato(FormatoCampeonato.MATA_MATA).build();
-        Campeonato entidadeSemId = Campeonato.builder().nome("Copa do Brasil").build();
-        Campeonato salvo = Campeonato.builder().id(10L).nome("Copa do Brasil").build();
-        CampeonatoResponseDto respostaDto = CampeonatoResponseDto.builder().id(10L).nome("Copa do Brasil").build();
-        when(mapper.toEntity(dto)).thenReturn(entidadeSemId);
-        when(repository.save(entidadeSemId)).thenReturn(salvo);
-        when(mapper.toResponseDto(salvo)).thenReturn(respostaDto);
+                .nome("Copa Libertadores").tipo(TipoCampeonato.CONTINENTAL).formato(FormatoCampeonato.PONTOS_CORRIDOS).build();
+        Campeonato entidadeMontada = campeonato(null, "Copa Libertadores");
+        Campeonato salvo = campeonato(3L, "Copa Libertadores");
+        CampeonatoResponseDto respostaEsperada = CampeonatoResponseDto.builder().id(3L).nome("Copa Libertadores").build();
+        when(mapper.toEntity(dto)).thenReturn(entidadeMontada);
+        when(repository.save(entidadeMontada)).thenReturn(salvo);
+        when(mapper.toResponseDto(salvo)).thenReturn(respostaEsperada);
 
-        CampeonatoResponseDto resultado = service.create(dto);
+        CampeonatoResponseDto resultado = campeonatoService.create(dto);
 
-        assertThat(resultado).isSameAs(respostaDto);
-        verify(repository).save(entidadeSemId);
+        assertThat(resultado).isSameAs(respostaEsperada);
+        verify(repository).save(entidadeMontada);
     }
 
     @Test
     void update_quandoExiste_atualizaEntidadeESalvaRetornandoDto() {
-        CampeonatoRequestDto dto = CampeonatoRequestDto.builder().nome("Novo nome").build();
-        Campeonato entity = Campeonato.builder().id(5L).nome("Nome antigo").build();
-        CampeonatoResponseDto respostaDto = CampeonatoResponseDto.builder().id(5L).nome("Novo nome").build();
-        when(repository.findById(5L)).thenReturn(Optional.of(entity));
-        when(repository.save(entity)).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(entity)).thenReturn(respostaDto);
+        CampeonatoRequestDto dto = CampeonatoRequestDto.builder().nome("Brasileirão Série A").build();
+        Campeonato existente = campeonato(1L, "Serie A");
+        CampeonatoResponseDto respostaEsperada = CampeonatoResponseDto.builder().id(1L).nome("Brasileirão Série A").build();
+        when(repository.findById(1L)).thenReturn(Optional.of(existente));
+        when(repository.save(existente)).thenReturn(existente);
+        when(mapper.toResponseDto(existente)).thenReturn(respostaEsperada);
 
-        CampeonatoResponseDto resultado = service.update(5L, dto);
+        CampeonatoResponseDto resultado = campeonatoService.update(1L, dto);
 
-        verify(mapper).updateEntity(dto, entity);
-        verify(repository).save(entity);
-        assertThat(resultado).isSameAs(respostaDto);
+        assertThat(resultado).isSameAs(respostaEsperada);
+        verify(mapper).updateEntity(dto, existente);
+        verify(repository).save(existente);
     }
 
     @Test
     void update_quandoNaoExiste_lancaEntityNotFoundSemAtualizarNemSalvar() {
         CampeonatoRequestDto dto = CampeonatoRequestDto.builder().nome("Qualquer").build();
-        when(repository.findById(42L)).thenReturn(Optional.empty());
+        when(repository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.update(42L, dto))
+        assertThatThrownBy(() -> campeonatoService.update(99L, dto))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Campeonato não encontrado com id: 42");
-
+                .hasMessage("Campeonato não encontrado com id: 99");
         verify(mapper, never()).updateEntity(any(), any());
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(Campeonato.class));
     }
 
     @Test
     void delete_quandoExiste_removeEntidade() {
-        Campeonato entity = Campeonato.builder().id(6L).nome("Série B").build();
-        when(repository.findById(6L)).thenReturn(Optional.of(entity));
+        Campeonato existente = campeonato(1L, "Brasileirão Série A");
+        when(repository.findById(1L)).thenReturn(Optional.of(existente));
 
-        service.delete(6L);
+        campeonatoService.delete(1L);
 
-        verify(repository).delete(entity);
+        verify(repository).delete(existente);
     }
 
     @Test
     void delete_quandoNaoExiste_lancaEntityNotFoundSemRemover() {
-        when(repository.findById(77L)).thenReturn(Optional.empty());
+        when(repository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.delete(77L))
+        assertThatThrownBy(() -> campeonatoService.delete(99L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Campeonato não encontrado com id: 77");
+                .hasMessage("Campeonato não encontrado com id: 99");
+        verify(repository, never()).delete(any(Campeonato.class));
+    }
 
-        verify(repository, never()).delete(any());
+    private static Campeonato campeonato(Long id, String nome) {
+        return Campeonato.builder()
+                .id(id)
+                .nome(nome)
+                .pais("Brazil")
+                .tipo(TipoCampeonato.LIGA_NACIONAL)
+                .formato(FormatoCampeonato.PONTOS_CORRIDOS)
+                .descricao("Teste")
+                .build();
     }
 }

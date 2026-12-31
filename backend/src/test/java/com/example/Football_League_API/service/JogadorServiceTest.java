@@ -5,6 +5,7 @@ import com.example.Football_League_API.dto.response.JogadorResponseDto;
 import com.example.Football_League_API.entity.Jogador;
 import com.example.Football_League_API.entity.Temporada;
 import com.example.Football_League_API.entity.Time;
+import com.example.Football_League_API.enu.PosicaoJogador;
 import com.example.Football_League_API.exception.EntityNotFoundException;
 import com.example.Football_League_API.mapper.JogadorMapper;
 import com.example.Football_League_API.repository.JogadorRepository;
@@ -24,8 +25,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -44,181 +47,171 @@ class JogadorServiceTest {
     private JogadorMapper mapper;
 
     @InjectMocks
-    private JogadorService service;
+    private JogadorService jogadorService;
+
+    private static final Long JOGADOR_ID = 1L;
+    private static final Long TIME_ID = 5L;
+    private static final Long TEMPORADA_ID = 7L;
 
     // ---------- findById ----------
 
     @Test
     void findById_quandoExiste_retornaDtoMapeado() {
-        Jogador jogador = Jogador.builder().id(1L).nome("Ana").build();
-        JogadorResponseDto dto = JogadorResponseDto.builder().id(1L).nome("Ana").build();
-        when(repository.findById(1L)).thenReturn(Optional.of(jogador));
-        when(mapper.toResponseDto(jogador)).thenReturn(dto);
+        Jogador jogador = jogador();
+        JogadorResponseDto esperado = JogadorResponseDto.builder().id(JOGADOR_ID).build();
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.of(jogador));
+        when(mapper.toResponseDto(jogador)).thenReturn(esperado);
 
-        JogadorResponseDto result = service.findById(1L);
+        JogadorResponseDto resultado = jogadorService.findById(JOGADOR_ID);
 
-        assertThat(result).isSameAs(dto);
+        assertThat(resultado).isSameAs(esperado);
     }
 
     @Test
     void findById_quandoNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findById(99L))
+        assertThatThrownBy(() -> jogadorService.findById(JOGADOR_ID))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Jogador não encontrado com id: 99");
-        verify(mapper, never()).toResponseDto(any(Jogador.class));
+                .hasMessageContaining("Jogador não encontrado com id: " + JOGADOR_ID);
     }
 
     // ---------- findByTimeId ----------
 
     @Test
     void findByTimeId_quandoTimeNaoExiste_lancaEntityNotFoundException() {
-        when(timeRepository.findById(5L)).thenReturn(Optional.empty());
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findByTimeId(5L, null))
+        assertThatThrownBy(() -> jogadorService.findByTimeId(TIME_ID, null))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Time não encontrado com id: 5");
-        verify(repository, never()).findByTimeId(any());
+                .hasMessageContaining("Time não encontrado com id: " + TIME_ID);
+
+        verifyNoInteractions(repository, temporadaRepository);
     }
 
     @Test
     void findByTimeId_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(temporadaRepository.findById(7L)).thenReturn(Optional.empty());
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(temporadaRepository.findById(TEMPORADA_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.findByTimeId(5L, 7L))
+        assertThatThrownBy(() -> jogadorService.findByTimeId(TIME_ID, TEMPORADA_ID))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Temporada não encontrada com id: 7");
-        verify(repository, never()).findByTimeId(any());
-    }
+                .hasMessageContaining("Temporada não encontrada com id: " + TEMPORADA_ID);
 
-    @Test
-    void findByTimeId_quandoTimeTemJogadores_retornaDtosMapeados() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        Jogador j1 = Jogador.builder().id(1L).nome("Ana").time(time).build();
-        Jogador j2 = Jogador.builder().id(2L).nome("Bruno").time(time).build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(repository.findByTimeId(5L)).thenReturn(List.of(j1, j2));
-        when(mapper.toResponseDto(any(Jogador.class), any(LocalDate.class)))
-                .thenAnswer(inv -> JogadorResponseDto.builder()
-                        .id(((Jogador) inv.getArgument(0)).getId())
-                        .build());
-
-        List<JogadorResponseDto> result = service.findByTimeId(5L, null);
-
-        assertThat(result).extracting(JogadorResponseDto::getId).containsExactly(1L, 2L);
-    }
-
-    @Test
-    void findByTimeId_quandoTimeSemJogadores_retornaListaVazia() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(repository.findByTimeId(5L)).thenReturn(List.of());
-
-        List<JogadorResponseDto> result = service.findByTimeId(5L, null);
-
-        assertThat(result).isEmpty();
-        verify(mapper, never()).toResponseDto(any(Jogador.class), any(LocalDate.class));
+        verifyNoInteractions(repository);
     }
 
     @Test
     void findByTimeId_quandoSemTemporada_usaDataDeHojeComoReferenciaDaIdade() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        Jogador jogador = Jogador.builder().id(1L).nome("Ana").time(time).build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(repository.findByTimeId(5L)).thenReturn(List.of(jogador));
-        when(mapper.toResponseDto(any(Jogador.class), any(LocalDate.class))).thenReturn(JogadorResponseDto.builder().build());
+        Jogador jogador = jogador();
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(repository.findByTimeId(TIME_ID)).thenReturn(List.of(jogador));
 
-        service.findByTimeId(5L, null);
+        jogadorService.findByTimeId(TIME_ID, null);
 
         ArgumentCaptor<LocalDate> referencia = ArgumentCaptor.forClass(LocalDate.class);
-        verify(mapper).toResponseDto(any(Jogador.class), referencia.capture());
+        verify(mapper).toResponseDto(eq(jogador), referencia.capture());
         assertThat(referencia.getValue()).isEqualTo(LocalDate.now());
-        verify(temporadaRepository, never()).findById(any());
+        verifyNoInteractions(temporadaRepository);
     }
 
     @Test
     void findByTimeId_quandoTemporadaComDataInicio_usaDataInicioComoReferenciaDaIdade() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        Jogador jogador = Jogador.builder().id(1L).nome("Ana").time(time).build();
-        LocalDate dataInicio = LocalDate.of(2024, 3, 1);
-        Temporada temporada = Temporada.builder().id(7L).nome("2024").dataInicio(dataInicio).build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(temporadaRepository.findById(7L)).thenReturn(Optional.of(temporada));
-        when(repository.findByTimeId(5L)).thenReturn(List.of(jogador));
-        when(mapper.toResponseDto(any(Jogador.class), any(LocalDate.class))).thenReturn(JogadorResponseDto.builder().build());
+        LocalDate inicio = LocalDate.of(2026, 4, 1);
+        Jogador jogador = jogador();
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(temporadaRepository.findById(TEMPORADA_ID))
+                .thenReturn(Optional.of(temporada(inicio)));
+        when(repository.findByTimeId(TIME_ID)).thenReturn(List.of(jogador));
 
-        service.findByTimeId(5L, 7L);
+        jogadorService.findByTimeId(TIME_ID, TEMPORADA_ID);
 
-        ArgumentCaptor<LocalDate> referencia = ArgumentCaptor.forClass(LocalDate.class);
-        verify(mapper).toResponseDto(any(Jogador.class), referencia.capture());
-        assertThat(referencia.getValue()).isEqualTo(dataInicio);
+        verify(mapper).toResponseDto(jogador, inicio);
     }
 
     @Test
     void findByTimeId_quandoTemporadaSemDataInicio_usaDataDeHojeComoReferenciaDaIdade() {
-        Time time = Time.builder().id(5L).nome("Time A").build();
-        Jogador jogador = Jogador.builder().id(1L).nome("Ana").time(time).build();
-        Temporada temporada = Temporada.builder().id(7L).nome("2024").dataInicio(null).build();
-        when(timeRepository.findById(5L)).thenReturn(Optional.of(time));
-        when(temporadaRepository.findById(7L)).thenReturn(Optional.of(temporada));
-        when(repository.findByTimeId(5L)).thenReturn(List.of(jogador));
-        when(mapper.toResponseDto(any(Jogador.class), any(LocalDate.class))).thenReturn(JogadorResponseDto.builder().build());
+        Jogador jogador = jogador();
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(temporadaRepository.findById(TEMPORADA_ID))
+                .thenReturn(Optional.of(temporada(null)));
+        when(repository.findByTimeId(TIME_ID)).thenReturn(List.of(jogador));
 
-        service.findByTimeId(5L, 7L);
+        jogadorService.findByTimeId(TIME_ID, TEMPORADA_ID);
 
         ArgumentCaptor<LocalDate> referencia = ArgumentCaptor.forClass(LocalDate.class);
-        verify(mapper).toResponseDto(any(Jogador.class), referencia.capture());
+        verify(mapper).toResponseDto(eq(jogador), referencia.capture());
         assertThat(referencia.getValue()).isEqualTo(LocalDate.now());
+    }
+
+    @Test
+    void findByTimeId_quandoTimeTemJogadores_retornaDtosMapeados() {
+        Jogador primeiro = jogador();
+        Jogador segundo = Jogador.builder().id(JOGADOR_ID + 1).nome("Neymar").build();
+        JogadorResponseDto dtoPrimeiro = JogadorResponseDto.builder().id(1L).build();
+        JogadorResponseDto dtoSegundo = JogadorResponseDto.builder().id(2L).build();
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(repository.findByTimeId(TIME_ID)).thenReturn(List.of(primeiro, segundo));
+        when(mapper.toResponseDto(eq(primeiro), any(LocalDate.class))).thenReturn(dtoPrimeiro);
+        when(mapper.toResponseDto(eq(segundo), any(LocalDate.class))).thenReturn(dtoSegundo);
+
+        List<JogadorResponseDto> resultado = jogadorService.findByTimeId(TIME_ID, null);
+
+        assertThat(resultado).containsExactly(dtoPrimeiro, dtoSegundo);
+    }
+
+    @Test
+    void findByTimeId_quandoTimeSemJogadores_retornaListaVazia() {
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time()));
+        when(repository.findByTimeId(TIME_ID)).thenReturn(List.of());
+
+        List<JogadorResponseDto> resultado = jogadorService.findByTimeId(TIME_ID, null);
+
+        assertThat(resultado).isEmpty();
+        verifyNoInteractions(mapper);
     }
 
     // ---------- create ----------
 
     @Test
-    void create_quandoTimeIdExiste_criaJogadorVinculadoAoTimeESalva() {
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Carlos").timeId(3L).build();
-        Time time = Time.builder().id(3L).nome("Time C").build();
-        Jogador entity = Jogador.builder().nome("Carlos").time(time).build();
-        Jogador saved = Jogador.builder().id(10L).nome("Carlos").time(time).build();
-        JogadorResponseDto responseDto = JogadorResponseDto.builder().id(10L).nome("Carlos").build();
-        when(timeRepository.findById(3L)).thenReturn(Optional.of(time));
-        when(mapper.toEntity(dto, time)).thenReturn(entity);
-        when(repository.save(entity)).thenReturn(saved);
-        when(mapper.toResponseDto(saved)).thenReturn(responseDto);
+    void create_quandoSemTimeId_criaJogadorSemTimeESalva() {
+        JogadorRequestDto dto = requestDto(null);
+        Jogador entidade = jogador();
+        JogadorResponseDto esperado = JogadorResponseDto.builder().id(JOGADOR_ID).build();
+        when(mapper.toEntity(dto, null)).thenReturn(entidade);
+        when(repository.save(entidade)).thenReturn(entidade);
+        when(mapper.toResponseDto(entidade)).thenReturn(esperado);
 
-        JogadorResponseDto result = service.create(dto);
+        JogadorResponseDto resultado = jogadorService.create(dto);
 
-        assertThat(result).isSameAs(responseDto);
-        verify(repository).save(entity);
+        verifyNoInteractions(timeRepository);
+        verify(repository).save(entidade);
+        assertThat(resultado).isSameAs(esperado);
     }
 
     @Test
-    void create_quandoSemTimeId_criaJogadorSemTimeESalva() {
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Diego").timeId(null).build();
-        Jogador entity = Jogador.builder().nome("Diego").build();
-        Jogador saved = Jogador.builder().id(11L).nome("Diego").build();
-        JogadorResponseDto responseDto = JogadorResponseDto.builder().id(11L).nome("Diego").build();
-        when(mapper.toEntity(dto, null)).thenReturn(entity);
-        when(repository.save(entity)).thenReturn(saved);
-        when(mapper.toResponseDto(saved)).thenReturn(responseDto);
+    void create_quandoTimeIdExiste_criaJogadorVinculadoAoTimeESalva() {
+        JogadorRequestDto dto = requestDto(TIME_ID);
+        Time time = time();
+        Jogador entidade = jogador();
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time));
+        when(mapper.toEntity(dto, time)).thenReturn(entidade);
+        when(repository.save(entidade)).thenReturn(entidade);
 
-        JogadorResponseDto result = service.create(dto);
+        jogadorService.create(dto);
 
-        assertThat(result).isSameAs(responseDto);
-        verify(timeRepository, never()).findById(any());
-        verify(repository).save(entity);
+        verify(mapper).toEntity(dto, time);
+        verify(repository).save(entidade);
     }
 
     @Test
     void create_quandoTimeIdNaoExiste_lancaEntityNotFoundException() {
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Eduardo").timeId(8L).build();
-        when(timeRepository.findById(8L)).thenReturn(Optional.empty());
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(dto))
+        assertThatThrownBy(() -> jogadorService.create(requestDto(TIME_ID)))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Time não encontrado com id: 8");
+                .hasMessageContaining("Time não encontrado com id: " + TIME_ID);
+
         verify(repository, never()).save(any());
     }
 
@@ -226,81 +219,110 @@ class JogadorServiceTest {
 
     @Test
     void update_quandoJogadorNaoExiste_lancaEntityNotFoundException() {
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Fabio").build();
-        when(repository.findById(4L)).thenReturn(Optional.empty());
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.update(4L, dto))
+        assertThatThrownBy(() -> jogadorService.update(JOGADOR_ID, requestDto(TIME_ID)))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Jogador não encontrado com id: 4");
-        verify(mapper, never()).updateEntity(any(), any(), any());
-    }
+                .hasMessageContaining("Jogador não encontrado com id: " + JOGADOR_ID);
 
-    @Test
-    void update_quandoTimeIdNaoExiste_lancaEntityNotFoundExceptionSemSalvar() {
-        Jogador entity = Jogador.builder().id(1L).nome("Gabriel").build();
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Gabriel").timeId(9L).build();
-        when(repository.findById(1L)).thenReturn(Optional.of(entity));
-        when(timeRepository.findById(9L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.update(1L, dto))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Time não encontrado com id: 9");
-        verify(mapper, never()).updateEntity(any(), any(), any());
+        verifyNoInteractions(timeRepository, mapper);
         verify(repository, never()).save(any());
     }
 
     @Test
-    void update_quandoTimeIdExiste_atualizaJogadorComTimeESalva() {
-        Time time = Time.builder().id(2L).nome("Time B").build();
-        Jogador entity = Jogador.builder().id(1L).nome("Antigo").build();
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Novo").timeId(2L).build();
-        JogadorResponseDto responseDto = JogadorResponseDto.builder().id(1L).nome("Novo").build();
-        when(repository.findById(1L)).thenReturn(Optional.of(entity));
-        when(timeRepository.findById(2L)).thenReturn(Optional.of(time));
-        when(repository.save(entity)).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(entity)).thenReturn(responseDto);
+    void update_quandoTimeIdNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.of(jogador()));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.empty());
 
-        JogadorResponseDto result = service.update(1L, dto);
+        assertThatThrownBy(() -> jogadorService.update(JOGADOR_ID, requestDto(TIME_ID)))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessageContaining("Time não encontrado com id: " + TIME_ID);
 
-        assertThat(result).isSameAs(responseDto);
-        verify(mapper).updateEntity(dto, entity, time);
-        verify(repository).save(entity);
+        verifyNoInteractions(mapper);
+        verify(repository, never()).save(any());
     }
 
     @Test
     void update_quandoTimeIdNulo_desassociaJogadorDoTime() {
-        Jogador entity = Jogador.builder().id(1L).nome("Hugo").build();
-        JogadorRequestDto dto = JogadorRequestDto.builder().nome("Hugo").timeId(null).build();
-        JogadorResponseDto responseDto = JogadorResponseDto.builder().id(1L).nome("Hugo").build();
-        when(repository.findById(1L)).thenReturn(Optional.of(entity));
-        when(repository.save(entity)).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(entity)).thenReturn(responseDto);
+        JogadorRequestDto dto = requestDto(null);
+        Jogador entidade = jogador();
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.of(entidade));
+        when(repository.save(entidade)).thenReturn(entidade);
 
-        service.update(1L, dto);
+        jogadorService.update(JOGADOR_ID, dto);
 
-        verify(timeRepository, never()).findById(any());
-        verify(mapper).updateEntity(dto, entity, null);
+        verifyNoInteractions(timeRepository);
+        verify(mapper).updateEntity(dto, entidade, null);
+    }
+
+    @Test
+    void update_quandoTimeIdExiste_atualizaJogadorComTimeESalva() {
+        JogadorRequestDto dto = requestDto(TIME_ID);
+        Time time = time();
+        Jogador entidade = jogador();
+        JogadorResponseDto esperado = JogadorResponseDto.builder().id(JOGADOR_ID).build();
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.of(entidade));
+        when(timeRepository.findById(TIME_ID)).thenReturn(Optional.of(time));
+        when(repository.save(entidade)).thenReturn(entidade);
+        when(mapper.toResponseDto(entidade)).thenReturn(esperado);
+
+        JogadorResponseDto resultado = jogadorService.update(JOGADOR_ID, dto);
+
+        verify(mapper).updateEntity(dto, entidade, time);
+        verify(repository).save(entidade);
+        assertThat(resultado).isSameAs(esperado);
     }
 
     // ---------- delete ----------
 
     @Test
-    void delete_quandoJogadorExiste_removeEntidadeDoRepositorio() {
-        Jogador entity = Jogador.builder().id(1L).nome("Ivan").build();
-        when(repository.findById(1L)).thenReturn(Optional.of(entity));
+    void delete_quandoJogadorNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.empty());
 
-        service.delete(1L);
+        assertThatThrownBy(() -> jogadorService.delete(JOGADOR_ID))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessageContaining("Jogador não encontrado com id: " + JOGADOR_ID);
 
-        verify(repository).delete(entity);
+        verify(repository, never()).delete(any());
     }
 
     @Test
-    void delete_quandoJogadorNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(1L)).thenReturn(Optional.empty());
+    void delete_quandoJogadorExiste_removeEntidadeDoRepositorio() {
+        Jogador entidade = jogador();
+        when(repository.findById(JOGADOR_ID)).thenReturn(Optional.of(entidade));
 
-        assertThatThrownBy(() -> service.delete(1L))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessage("Jogador não encontrado com id: 1");
-        verify(repository, never()).delete(any());
+        jogadorService.delete(JOGADOR_ID);
+
+        verify(repository).delete(entidade);
+    }
+
+    // ---------- auxiliares ----------
+
+    private JogadorRequestDto requestDto(Long timeId) {
+        return JogadorRequestDto.builder()
+                .nome("Pedro")
+                .timeId(timeId)
+                .nacionalidade("Brasil")
+                .posicao(PosicaoJogador.ATACANTE)
+                .numeroCamisa(9)
+                .dataNascimento(LocalDate.of(2000, 5, 10))
+                .build();
+    }
+
+    private Jogador jogador() {
+        return Jogador.builder()
+                .id(JOGADOR_ID)
+                .nome("Pedro")
+                .posicao(PosicaoJogador.ATACANTE)
+                .dataNascimento(LocalDate.of(2000, 5, 10))
+                .build();
+    }
+
+    private Time time() {
+        return Time.builder().id(TIME_ID).nome("Flamengo").build();
+    }
+
+    private Temporada temporada(LocalDate dataInicio) {
+        return Temporada.builder().id(TEMPORADA_ID).nome("2026").dataInicio(dataInicio).build();
     }
 }

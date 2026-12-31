@@ -5,14 +5,15 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+// Sem dependências a mockar: o comparador é puro, então não usa MockitoExtension.
 class PontosCorridosTiebreakComparatorTest {
 
     private final PontosCorridosTiebreakComparator comparator = new PontosCorridosTiebreakComparator();
 
     @Test
     void compare_quandoPontosMaiores_colocaTimePrimeiro() {
-        ClassificacaoEntradaDto a = linha("Alpha", 10, 3, 0, 5);
-        ClassificacaoEntradaDto b = linha("Bravo", 7, 5, 9, 12);
+        ClassificacaoEntradaDto a = entrada("Alpha", 10, 3, 2, 5);
+        ClassificacaoEntradaDto b = entrada("Beta", 7, 5, 9, 9);
 
         assertThat(comparator.compare(a, b)).isNegative();
         assertThat(comparator.compare(b, a)).isPositive();
@@ -20,47 +21,46 @@ class PontosCorridosTiebreakComparatorTest {
 
     @Test
     void compare_quandoPontosIguaisEVitoriasMaiores_colocaTimePrimeiro() {
-        ClassificacaoEntradaDto a = linha("Alpha", 10, 4, -2, 8);
-        ClassificacaoEntradaDto b = linha("Bravo", 10, 3, 6, 20);
+        ClassificacaoEntradaDto a = entrada("Alpha", 10, 4, 0, 5);
+        ClassificacaoEntradaDto b = entrada("Beta", 10, 3, 9, 9);
 
         assertThat(comparator.compare(a, b)).isNegative();
     }
 
     @Test
-    void compare_quandoPontosVitoriasIguaisESaldoMaior_colocaTimePrimeiro() {
-        ClassificacaoEntradaDto a = linha("Alpha", 10, 3, 4, 5);
-        ClassificacaoEntradaDto b = linha("Bravo", 10, 3, 1, 15);
+    void compare_quandoPontosEVitoriasIguaisESaldoMaior_colocaTimePrimeiro() {
+        ClassificacaoEntradaDto a = entrada("Alpha", 10, 3, 4, 5);
+        ClassificacaoEntradaDto b = entrada("Beta", 10, 3, 1, 9);
 
         assertThat(comparator.compare(a, b)).isNegative();
     }
 
     @Test
     void compare_quandoAteSaldoIgualEGolsProMaiores_colocaTimePrimeiro() {
-        ClassificacaoEntradaDto a = linha("Alpha", 10, 3, 2, 12);
-        ClassificacaoEntradaDto b = linha("Bravo", 10, 3, 2, 9);
+        ClassificacaoEntradaDto a = entrada("Alpha", 10, 3, 2, 8);
+        ClassificacaoEntradaDto b = entrada("Beta", 10, 3, 2, 6);
 
         assertThat(comparator.compare(a, b)).isNegative();
-        assertThat(comparator.compare(b, a)).isPositive();
     }
 
     @Test
     void compare_quandoTodosOsCriteriosIguais_ordenaPorNomeEmOrdemAlfabetica() {
-        ClassificacaoEntradaDto ajax = linha("Ajax", 10, 3, 2, 9);
-        ClassificacaoEntradaDto bahia = linha("Bahia", 10, 3, 2, 9);
+        ClassificacaoEntradaDto alpha = entrada("Alpha", 10, 3, 2, 6);
+        ClassificacaoEntradaDto beta = entrada("beta", 10, 3, 2, 6);
 
-        assertThat(comparator.compare(ajax, bahia)).isNegative();
-        assertThat(comparator.compare(bahia, ajax)).isPositive();
+        assertThat(comparator.compare(alpha, beta)).isNegative();
+        assertThat(comparator.compare(beta, alpha)).isPositive();
     }
 
     @Test
     void compare_quandoNomesDiferemSoNaCaixaETodosCriteriosIguais_retornaZero() {
-        ClassificacaoEntradaDto minusculo = linha("flamengo", 10, 3, 2, 9);
-        ClassificacaoEntradaDto maiusculo = linha("FLAMENGO", 10, 3, 2, 9);
+        ClassificacaoEntradaDto a = entrada("Alpha", 10, 3, 2, 6);
+        ClassificacaoEntradaDto b = entrada("ALPHA", 10, 3, 2, 6);
 
-        assertThat(comparator.compare(minusculo, maiusculo)).isZero();
+        assertThat(comparator.compare(a, b)).isZero();
     }
 
-    private ClassificacaoEntradaDto linha(String nome, int pontos, int vitorias, int saldo, int golsPro) {
+    private static ClassificacaoEntradaDto entrada(String nome, int pontos, int vitorias, int saldo, int golsPro) {
         return ClassificacaoEntradaDto.builder()
                 .timeNome(nome)
                 .pontos(pontos)

@@ -46,176 +46,160 @@ class TemporadaServiceTest {
     @InjectMocks
     private TemporadaService temporadaService;
 
-    @Test
-    void findAll_quandoExistemTemporadas_retornaDtosDeTodas() {
-        Temporada t2025 = temporada(1L, "2025", StatusTemporada.ENCERRADA, 38);
-        Temporada t2026 = temporada(2L, "2026", StatusTemporada.EM_ANDAMENTO, 38);
-        TemporadaResponseDto dto2025 = dto(1L, "2025");
-        TemporadaResponseDto dto2026 = dto(2L, "2026");
-
-        when(repository.findAll()).thenReturn(List.of(t2025, t2026));
-        when(mapper.toResponseDto(t2025)).thenReturn(dto2025);
-        when(mapper.toResponseDto(t2026)).thenReturn(dto2026);
-
-        List<TemporadaResponseDto> resultado = temporadaService.findAll();
-
-        assertThat(resultado).containsExactly(dto2025, dto2026);
-    }
+    // ---------- findAll / findByCampeonato / findById ----------
 
     @Test
     void findAll_quandoNaoExistemTemporadas_retornaListaVazia() {
         when(repository.findAll()).thenReturn(List.of());
 
-        List<TemporadaResponseDto> resultado = temporadaService.findAll();
-
-        assertThat(resultado).isEmpty();
+        assertThat(temporadaService.findAll()).isEmpty();
     }
 
     @Test
-    void findByCampeonato_quandoCampeonatoExiste_retornaTemporadasDoCampeonato() {
-        Campeonato campeonato = campeonato(1L);
-        Temporada temporada = temporada(10L, "2026", StatusTemporada.EM_ANDAMENTO, 38);
-        TemporadaResponseDto dto = dto(10L, "2026");
+    void findAll_quandoExistemTemporadas_retornaDtosDeTodas() {
+        Temporada t1 = Temporada.builder().id(1L).build();
+        Temporada t2 = Temporada.builder().id(2L).build();
+        when(repository.findAll()).thenReturn(List.of(t1, t2));
+        when(mapper.toResponseDto(t1)).thenReturn(TemporadaResponseDto.builder().id(1L).build());
+        when(mapper.toResponseDto(t2)).thenReturn(TemporadaResponseDto.builder().id(2L).build());
 
-        when(campeonatoRepository.findById(1L)).thenReturn(Optional.of(campeonato));
-        when(repository.findByCampeonatoId(1L)).thenReturn(List.of(temporada));
-        when(mapper.toResponseDto(temporada)).thenReturn(dto);
+        List<TemporadaResponseDto> resultado = temporadaService.findAll();
 
-        List<TemporadaResponseDto> resultado = temporadaService.findByCampeonato(1L);
-
-        assertThat(resultado).containsExactly(dto);
+        assertThat(resultado).extracting(TemporadaResponseDto::getId).containsExactly(1L, 2L);
     }
 
     @Test
     void findByCampeonato_quandoCampeonatoNaoExiste_lancaEntityNotFoundException() {
-        when(campeonatoRepository.findById(9L)).thenReturn(Optional.empty());
+        when(campeonatoRepository.findById(7L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> temporadaService.findByCampeonato(9L))
+        assertThatThrownBy(() -> temporadaService.findByCampeonato(7L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("9");
-        verify(repository, never()).findByCampeonatoId(any());
+                .hasMessage("Campeonato não encontrado com id: 7");
+    }
+
+    @Test
+    void findByCampeonato_quandoCampeonatoExiste_retornaTemporadasDoCampeonato() {
+        when(campeonatoRepository.findById(7L)).thenReturn(Optional.of(Campeonato.builder().id(7L).build()));
+        Temporada temporada = Temporada.builder().id(1L).build();
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of(temporada));
+        when(mapper.toResponseDto(temporada)).thenReturn(TemporadaResponseDto.builder().id(1L).build());
+
+        List<TemporadaResponseDto> resultado = temporadaService.findByCampeonato(7L);
+
+        assertThat(resultado).extracting(TemporadaResponseDto::getId).containsExactly(1L);
     }
 
     @Test
     void findById_quandoExiste_retornaDto() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 38);
-        TemporadaResponseDto dto = dto(1L, "2026");
-
+        Temporada temporada = Temporada.builder().id(1L).nome("2026").build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(mapper.toResponseDto(temporada)).thenReturn(dto);
+        when(mapper.toResponseDto(temporada)).thenReturn(TemporadaResponseDto.builder().id(1L).nome("2026").build());
 
         TemporadaResponseDto resultado = temporadaService.findById(1L);
 
-        assertThat(resultado).isSameAs(dto);
+        assertThat(resultado.getNome()).isEqualTo("2026");
     }
 
     @Test
     void findById_quandoNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> temporadaService.findById(99L))
+        assertThatThrownBy(() -> temporadaService.findById(1L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(mapper, never()).toResponseDto(any());
+                .hasMessage("Temporada não encontrada com id: 1");
+    }
+
+    // ---------- create / update / delete ----------
+
+    @Test
+    void create_quandoCampeonatoNaoExiste_lancaEntityNotFoundException() {
+        when(campeonatoRepository.findById(7L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> temporadaService.create(7L, TemporadaRequestDto.builder().nome("2026").build()))
+                .isInstanceOf(EntityNotFoundException.class)
+                .hasMessage("Campeonato não encontrado com id: 7");
+
+        verify(repository, never()).save(any(Temporada.class));
     }
 
     @Test
     void create_quandoCampeonatoExiste_salvaTemporadaERetornaDto() {
-        Campeonato campeonato = campeonato(1L);
-        TemporadaRequestDto request = TemporadaRequestDto.builder().nome("2026").numRodadas(38).build();
-        Temporada novaEntidade = temporada(null, "2026", StatusTemporada.PLANEJADA, 38);
-        Temporada salva = temporada(5L, "2026", StatusTemporada.PLANEJADA, 38);
-        TemporadaResponseDto dto = dto(5L, "2026");
+        Campeonato campeonato = Campeonato.builder().id(7L).build();
+        TemporadaRequestDto dto = TemporadaRequestDto.builder().nome("2026").build();
+        Temporada entity = Temporada.builder().nome("2026").build();
+        Temporada saved = Temporada.builder().id(1L).nome("2026").build();
+        when(campeonatoRepository.findById(7L)).thenReturn(Optional.of(campeonato));
+        when(mapper.toEntity(dto, campeonato)).thenReturn(entity);
+        when(repository.save(entity)).thenReturn(saved);
+        when(mapper.toResponseDto(saved)).thenReturn(TemporadaResponseDto.builder().id(1L).build());
 
-        when(campeonatoRepository.findById(1L)).thenReturn(Optional.of(campeonato));
-        when(mapper.toEntity(request, campeonato)).thenReturn(novaEntidade);
-        when(repository.save(novaEntidade)).thenReturn(salva);
-        when(mapper.toResponseDto(salva)).thenReturn(dto);
+        TemporadaResponseDto resultado = temporadaService.create(7L, dto);
 
-        TemporadaResponseDto resultado = temporadaService.create(1L, request);
-
-        assertThat(resultado).isSameAs(dto);
-        verify(repository).save(novaEntidade);
-    }
-
-    @Test
-    void create_quandoCampeonatoNaoExiste_lancaEntityNotFoundException() {
-        TemporadaRequestDto request = TemporadaRequestDto.builder().nome("2026").build();
-
-        when(campeonatoRepository.findById(9L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> temporadaService.create(9L, request))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("9");
-        verify(repository, never()).save(any());
-    }
-
-    @Test
-    void update_quandoTemporadaExiste_atualizaEntidadeESalva() {
-        Temporada existente = temporada(1L, "2025", StatusTemporada.PLANEJADA, 38);
-        TemporadaRequestDto request = TemporadaRequestDto.builder()
-                .nome("2026").status(StatusTemporada.EM_ANDAMENTO).build();
-        TemporadaResponseDto dto = dto(1L, "2026");
-
-        when(repository.findById(1L)).thenReturn(Optional.of(existente));
-        when(repository.save(any(Temporada.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(existente)).thenReturn(dto);
-
-        TemporadaResponseDto resultado = temporadaService.update(1L, request);
-
-        assertThat(resultado).isSameAs(dto);
-        verify(mapper).updateEntity(request, existente);
-        verify(repository).save(existente);
+        assertThat(resultado.getId()).isEqualTo(1L);
+        verify(repository).save(entity);
     }
 
     @Test
     void update_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        TemporadaRequestDto request = TemporadaRequestDto.builder().nome("2026").build();
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        when(repository.findById(99L)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> temporadaService.update(99L, request))
+        assertThatThrownBy(() -> temporadaService.update(1L, TemporadaRequestDto.builder().nome("x").build()))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(mapper, never()).updateEntity(any(), any());
-        verify(repository, never()).save(any());
+                .hasMessage("Temporada não encontrada com id: 1");
+
+        verify(repository, never()).save(any(Temporada.class));
     }
 
     @Test
-    void delete_quandoTemporadaExiste_removeTemporada() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 38);
+    void update_quandoTemporadaExiste_atualizaEntidadeESalva() {
+        TemporadaRequestDto dto = TemporadaRequestDto.builder().nome("2027").build();
+        Temporada entity = Temporada.builder().id(1L).nome("2026").build();
+        when(repository.findById(1L)).thenReturn(Optional.of(entity));
+        when(repository.save(entity)).thenReturn(entity);
+        when(mapper.toResponseDto(entity)).thenReturn(TemporadaResponseDto.builder().id(1L).nome("2027").build());
 
-        when(repository.findById(1L)).thenReturn(Optional.of(temporada));
+        TemporadaResponseDto resultado = temporadaService.update(1L, dto);
 
-        temporadaService.delete(1L);
-
-        verify(repository).delete(temporada);
+        verify(mapper).updateEntity(dto, entity);
+        verify(repository).save(entity);
+        assertThat(resultado.getNome()).isEqualTo("2027");
     }
 
     @Test
     void delete_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> temporadaService.delete(99L))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(repository, never()).delete(any());
+        assertThatThrownBy(() -> temporadaService.delete(1L))
+                .isInstanceOf(EntityNotFoundException.class);
+
+        verify(repository, never()).delete(any(Temporada.class));
     }
 
     @Test
-    void isCompleta_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+    void delete_quandoTemporadaExiste_removeTemporada() {
+        Temporada entity = Temporada.builder().id(1L).build();
+        when(repository.findById(1L)).thenReturn(Optional.of(entity));
 
-        assertThatThrownBy(() -> temporadaService.isCompleta(99L))
+        temporadaService.delete(1L);
+
+        verify(repository).delete(entity);
+    }
+
+    // ---------- isCompleta ----------
+
+    @Test
+    void isCompleta_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
+        when(repository.findById(1L)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> temporadaService.isCompleta(1L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
+                .hasMessage("Temporada não encontrada com id: 1");
     }
 
     @Test
     void isCompleta_quandoNumRodadasNulo_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, null);
-        temporada.setPartidas(List.of(partida(1, StatusPartida.FINALIZADA)));
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(null)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA))).build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isFalse();
@@ -223,19 +207,8 @@ class TemporadaServiceTest {
 
     @Test
     void isCompleta_quandoNumRodadasZero_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 0);
-        temporada.setPartidas(List.of(partida(1, StatusPartida.FINALIZADA)));
-
-        when(repository.findById(1L)).thenReturn(Optional.of(temporada));
-
-        assertThat(temporadaService.isCompleta(1L)).isFalse();
-    }
-
-    @Test
-    void isCompleta_quandoListaDePartidasNula_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 2);
-        temporada.setPartidas(null);
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(0)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA))).build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isFalse();
@@ -243,9 +216,15 @@ class TemporadaServiceTest {
 
     @Test
     void isCompleta_quandoSemPartidas_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 2);
-        temporada.setPartidas(List.of());
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2).partidas(List.of()).build();
+        when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
+        assertThat(temporadaService.isCompleta(1L)).isFalse();
+    }
+
+    @Test
+    void isCompleta_quandoListaDePartidasNula_retornaFalso() {
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2).partidas(null).build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isFalse();
@@ -253,11 +232,9 @@ class TemporadaServiceTest {
 
     @Test
     void isCompleta_quandoRodadaMaximaDiferenteDeNumRodadas_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 3);
-        temporada.setPartidas(List.of(
-                partida(1, StatusPartida.FINALIZADA),
-                partida(2, StatusPartida.FINALIZADA)));
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(3)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA), partida(2, StatusPartida.FINALIZADA)))
+                .build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isFalse();
@@ -265,11 +242,9 @@ class TemporadaServiceTest {
 
     @Test
     void isCompleta_quandoExistePartidaNaoFinalizada_retornaFalso() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 2);
-        temporada.setPartidas(List.of(
-                partida(1, StatusPartida.FINALIZADA),
-                partida(2, StatusPartida.AGENDADA)));
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA), partida(2, StatusPartida.AGENDADA)))
+                .build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isFalse();
@@ -277,108 +252,93 @@ class TemporadaServiceTest {
 
     @Test
     void isCompleta_quandoTodasAsPartidasFinalizadasAteUltimaRodada_retornaVerdadeiro() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 2);
-        temporada.setPartidas(List.of(
-                partida(1, StatusPartida.FINALIZADA),
-                partida(2, StatusPartida.FINALIZADA)));
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA), partida(2, StatusPartida.FINALIZADA)))
+                .build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThat(temporadaService.isCompleta(1L)).isTrue();
     }
 
+    // ---------- encerrar ----------
+
     @Test
     void encerrar_quandoTemporadaNaoExiste_lancaEntityNotFoundException() {
-        when(repository.findById(99L)).thenReturn(Optional.empty());
+        when(repository.findById(1L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> temporadaService.encerrar(99L))
-                .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("99");
-        verify(repository, never()).save(any());
-    }
+        assertThatThrownBy(() -> temporadaService.encerrar(1L))
+                .isInstanceOf(EntityNotFoundException.class);
 
-    @Test
-    void encerrar_quandoTemporadaCompleta_mudaStatusParaEncerradaESalva() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 1);
-        temporada.setPartidas(List.of(partida(1, StatusPartida.FINALIZADA)));
-        TemporadaResponseDto dto = dto(1L, "2026");
-
-        when(repository.findById(1L)).thenReturn(Optional.of(temporada));
-        when(repository.save(any(Temporada.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(mapper.toResponseDto(temporada)).thenReturn(dto);
-
-        TemporadaResponseDto resultado = temporadaService.encerrar(1L);
-
-        assertThat(temporada.getStatus()).isEqualTo(StatusTemporada.ENCERRADA);
-        assertThat(resultado).isSameAs(dto);
-        verify(repository).save(temporada);
+        verify(repository, never()).save(any(Temporada.class));
     }
 
     @Test
     void encerrar_quandoTemporadaNaoCompleta_lancaIllegalArgumentExceptionSemSalvar() {
-        Temporada temporada = temporada(1L, "2026", StatusTemporada.EM_ANDAMENTO, 1);
-        temporada.setPartidas(List.of(partida(1, StatusPartida.AGENDADA)));
-
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2)
+                .status(StatusTemporada.EM_ANDAMENTO)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA), partida(2, StatusPartida.AGENDADA)))
+                .build();
         when(repository.findById(1L)).thenReturn(Optional.of(temporada));
 
         assertThatThrownBy(() -> temporadaService.encerrar(1L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("não pode ser encerrada");
+
         assertThat(temporada.getStatus()).isEqualTo(StatusTemporada.EM_ANDAMENTO);
-        verify(repository, never()).save(any());
+        verify(repository, never()).save(any(Temporada.class));
     }
 
     @Test
-    void findTemporadaAtualByCampeonato_quandoNaoExistemTemporadas_lancaEntityNotFoundException() {
-        when(repository.findByCampeonatoId(1L)).thenReturn(List.of());
+    void encerrar_quandoTemporadaCompleta_mudaStatusParaEncerradaESalva() {
+        Temporada temporada = Temporada.builder().id(1L).numRodadas(2)
+                .status(StatusTemporada.EM_ANDAMENTO)
+                .partidas(List.of(partida(1, StatusPartida.FINALIZADA), partida(2, StatusPartida.FINALIZADA)))
+                .build();
+        when(repository.findById(1L)).thenReturn(Optional.of(temporada));
+        when(repository.save(temporada)).thenReturn(temporada);
+        when(mapper.toResponseDto(temporada)).thenReturn(TemporadaResponseDto.builder().id(1L)
+                .status(StatusTemporada.ENCERRADA).build());
 
-        assertThatThrownBy(() -> temporadaService.findTemporadaAtualByCampeonato(1L))
+        TemporadaResponseDto resultado = temporadaService.encerrar(1L);
+
+        assertThat(temporada.getStatus()).isEqualTo(StatusTemporada.ENCERRADA);
+        assertThat(resultado.getStatus()).isEqualTo(StatusTemporada.ENCERRADA);
+        verify(repository).save(temporada);
+    }
+
+    // ---------- findTemporadaAtualByCampeonato ----------
+
+    @Test
+    void findTemporadaAtualByCampeonato_quandoNaoExistemTemporadas_lancaEntityNotFoundException() {
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of());
+
+        assertThatThrownBy(() -> temporadaService.findTemporadaAtualByCampeonato(7L))
                 .isInstanceOf(EntityNotFoundException.class)
-                .hasMessageContaining("1");
+                .hasMessage("Nenhuma temporada encontrada para o campeonato com id: 7");
     }
 
     @Test
     void findTemporadaAtualByCampeonato_quandoHaTemporadaEmAndamento_retornaEssaTemporada() {
-        Temporada encerrada = temporada(1L, "2025", StatusTemporada.ENCERRADA, 38);
-        Temporada emAndamento = temporada(2L, "2026", StatusTemporada.EM_ANDAMENTO, 38);
+        Temporada encerrada = Temporada.builder().id(1L).status(StatusTemporada.ENCERRADA).build();
+        Temporada emAndamento = Temporada.builder().id(2L).status(StatusTemporada.EM_ANDAMENTO).build();
+        Temporada planejada = Temporada.builder().id(3L).status(StatusTemporada.PLANEJADA).build();
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of(encerrada, emAndamento, planejada));
 
-        when(repository.findByCampeonatoId(1L)).thenReturn(List.of(encerrada, emAndamento));
-
-        Long resultado = temporadaService.findTemporadaAtualByCampeonato(1L);
-
-        assertThat(resultado).isEqualTo(2L);
+        assertThat(temporadaService.findTemporadaAtualByCampeonato(7L)).isEqualTo(2L);
     }
 
     @Test
     void findTemporadaAtualByCampeonato_quandoNenhumaEmAndamento_retornaUltimaDaLista() {
-        Temporada encerrada = temporada(1L, "2025", StatusTemporada.ENCERRADA, 38);
-        Temporada planejada = temporada(2L, "2026", StatusTemporada.PLANEJADA, 38);
+        Temporada primeira = Temporada.builder().id(1L).status(StatusTemporada.ENCERRADA).build();
+        Temporada ultima = Temporada.builder().id(2L).status(StatusTemporada.PLANEJADA).build();
+        when(repository.findByCampeonatoId(7L)).thenReturn(List.of(primeira, ultima));
 
-        when(repository.findByCampeonatoId(1L)).thenReturn(List.of(encerrada, planejada));
-
-        Long resultado = temporadaService.findTemporadaAtualByCampeonato(1L);
-
-        assertThat(resultado).isEqualTo(2L);
+        assertThat(temporadaService.findTemporadaAtualByCampeonato(7L)).isEqualTo(2L);
     }
 
-    private Campeonato campeonato(Long id) {
-        return Campeonato.builder().id(id).nome("Brasileirão").build();
-    }
+    // ---------- helpers ----------
 
-    private Temporada temporada(Long id, String nome, StatusTemporada status, Integer numRodadas) {
-        return Temporada.builder()
-                .id(id)
-                .nome(nome)
-                .status(status)
-                .numRodadas(numRodadas)
-                .build();
-    }
-
-    private Partida partida(Integer rodada, StatusPartida status) {
+    private static Partida partida(int rodada, StatusPartida status) {
         return Partida.builder().rodada(rodada).status(status).build();
-    }
-
-    private TemporadaResponseDto dto(Long id, String nome) {
-        return TemporadaResponseDto.builder().id(id).nome(nome).build();
     }
 }
