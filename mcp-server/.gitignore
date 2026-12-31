@@ -1,0 +1,5 @@
+# Saída do Maven (inclui o jar gerado pelo shade)
+target/
+
+# Gerado pelo maven-shade-plugin durante o package
+dependency-reduced-pom.xml

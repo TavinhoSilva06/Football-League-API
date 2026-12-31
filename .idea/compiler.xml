@@ -8,15 +8,18 @@
         <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
         <outputRelativeToContentRoot value="true" />
         <module name="Football-League-API" />
+        <module name="football-league-mcp" />
       </profile>
     </annotationProcessing>
     <bytecodeTargetLevel>
       <module name="football-league" target="1.5" />
+      <module name="monitoramento_api" target="21" />
     </bytecodeTargetLevel>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="Football-League-API" options="-parameters" />
+      <module name="monitoramento_api" options="-parameters" />
     </option>
   </component>
 </project>

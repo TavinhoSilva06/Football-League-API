@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "football-league": {
+      "command": "java",
+      "args": ["-jar", "mcp-server/target/football-league-mcp.jar"],
+      "env": {
+        "BACKEND_URL": "http://localhost:8080"
+      }
+    }
+  }
+}

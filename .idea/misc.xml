@@ -3,9 +3,10 @@
   <component name="ExternalStorageConfigurationManager" enabled="true" />
   <component name="MavenProjectsManager">
     <option name="originalFiles">
-      <set>
+      <list>
         <option value="$PROJECT_DIR$/backend/pom.xml" />
-      </set>
+        <option value="$PROJECT_DIR$/mcp-server/pom.xml" />
+      </list>
     </option>
   </component>
   <component name="ProjectRootManager" version="2" languageLevel="JDK_21" default="true" project-jdk-name="ms-21" project-jdk-type="JavaSDK">
